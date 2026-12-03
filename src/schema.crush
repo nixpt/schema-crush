@@ -31,76 +31,76 @@ fn sc_arr_has_str(arr, target) {
     return false
 }
 
-fn base_schema(kind) {
+pub fn base_schema(kind) {
     return {"kind": kind, "nullable": false, "has_min": false, "min": 0, "has_max": false, "max": 0, "pattern": "", "enum_vals": [], "item": {}, "fields": {}, "required": [], "strict": false}
 }
 
-fn s_string() {
+pub fn s_string() {
     return base_schema("string")
 }
 
-fn s_int() {
+pub fn s_int() {
     return base_schema("int")
 }
 
-fn s_float() {
+pub fn s_float() {
     return base_schema("float")
 }
 
-fn s_number() {
+pub fn s_number() {
     return base_schema("number")
 }
 
-fn s_bool() {
+pub fn s_bool() {
     return base_schema("bool")
 }
 
-fn s_any() {
+pub fn s_any() {
     return base_schema("any")
 }
 
-fn s_enum(values) {
+pub fn s_enum(values) {
     let s = base_schema("enum")
     s["enum_vals"] = values
     return s
 }
 
-fn s_array(item_schema) {
+pub fn s_array(item_schema) {
     let s = base_schema("array")
     s["item"] = item_schema
     return s
 }
 
-fn s_object(fields, required) {
+pub fn s_object(fields, required) {
     let s = base_schema("object")
     s["fields"] = fields
     s["required"] = required
     return s
 }
 
-fn s_min(s, n) {
+pub fn s_min(s, n) {
     s["has_min"] = true
     s["min"] = n
     return s
 }
 
-fn s_max(s, n) {
+pub fn s_max(s, n) {
     s["has_max"] = true
     s["max"] = n
     return s
 }
 
-fn s_pattern(s, rx) {
+pub fn s_pattern(s, rx) {
     s["pattern"] = rx
     return s
 }
 
-fn s_strict(s) {
+pub fn s_strict(s) {
     s["strict"] = true
     return s
 }
 
-fn s_nullable(s) {
+pub fn s_nullable(s) {
     s["nullable"] = true
     return s
 }
@@ -250,13 +250,13 @@ fn validate_node(schema, val, path, errors) {
     push_err(errors, path, "S-SCHEMA", "unknown schema kind: " + kind)
 }
 
-fn schema_validate(schema, value) {
+pub fn schema_validate(schema, value) {
     let errors = []
     validate_node(schema, value, "$", errors)
     return {"ok": len(errors) == 0, "errors": errors}
 }
 
-fn schema_format_errors(result) {
+pub fn schema_format_errors(result) {
     if result.ok {
         return "OK"
     }
@@ -270,7 +270,7 @@ fn schema_format_errors(result) {
 }
 
 // Canonical 7-field crush-diagnostics NDJSON lines for schema errors.
-fn schema_diag_lines(result, file) {
+pub fn schema_diag_lines(result, file) {
     let lines = []
     let errs = result.errors
     for i in 0..len(errs) {
