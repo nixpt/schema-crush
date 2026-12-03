@@ -1,0 +1,282 @@
+// ============================================================================
+// schema.crush — Pure-Crush Declarative Schema Validator (Zero Capabilities)
+// ============================================================================
+// Composable builders:
+//   s_string(), s_int(), s_float(), s_number(), s_bool(), s_any()
+//   s_enum(values), s_array(item_schema), s_object(fields, required)
+//   s_min(s, n), s_max(s, n), s_pattern(s, rx), s_strict(s), s_nullable(s)
+//
+// Validation:
+//   schema_validate(schema, value) -> { ok, errors: [{path, code, message}] }
+//   schema_format_errors(result)   -> human-readable report
+//   schema_diag_lines(result, file)-> canonical 7-field crush-diagnostics NDJSON
+// ============================================================================
+
+fn sc_map_has(m, key) {
+    let ks = collections.keys(m)
+    for i in 0..len(ks) {
+        if ks[i] == key {
+            return true
+        }
+    }
+    return false
+}
+
+fn sc_arr_has_str(arr, target) {
+    for i in 0..len(arr) {
+        if arr[i] == target {
+            return true
+        }
+    }
+    return false
+}
+
+fn base_schema(kind) {
+    return {"kind": kind, "nullable": false, "has_min": false, "min": 0, "has_max": false, "max": 0, "pattern": "", "enum_vals": [], "item": {}, "fields": {}, "required": [], "strict": false}
+}
+
+fn s_string() {
+    return base_schema("string")
+}
+
+fn s_int() {
+    return base_schema("int")
+}
+
+fn s_float() {
+    return base_schema("float")
+}
+
+fn s_number() {
+    return base_schema("number")
+}
+
+fn s_bool() {
+    return base_schema("bool")
+}
+
+fn s_any() {
+    return base_schema("any")
+}
+
+fn s_enum(values) {
+    let s = base_schema("enum")
+    s["enum_vals"] = values
+    return s
+}
+
+fn s_array(item_schema) {
+    let s = base_schema("array")
+    s["item"] = item_schema
+    return s
+}
+
+fn s_object(fields, required) {
+    let s = base_schema("object")
+    s["fields"] = fields
+    s["required"] = required
+    return s
+}
+
+fn s_min(s, n) {
+    s["has_min"] = true
+    s["min"] = n
+    return s
+}
+
+fn s_max(s, n) {
+    s["has_max"] = true
+    s["max"] = n
+    return s
+}
+
+fn s_pattern(s, rx) {
+    s["pattern"] = rx
+    return s
+}
+
+fn s_strict(s) {
+    s["strict"] = true
+    return s
+}
+
+fn s_nullable(s) {
+    s["nullable"] = true
+    return s
+}
+
+fn push_err(errors, path, code, message) {
+    errors.push({"path": path, "code": code, "message": message})
+}
+
+fn validate_node(schema, val, path, errors) {
+    let t = conv.type_of(val)
+    if t == "null" {
+        if schema.nullable || schema.kind == "any" {
+            return null
+        }
+        push_err(errors, path, "S-NULL", "expected " + schema.kind + ", got null")
+        return null
+    }
+    let kind = schema.kind
+    if kind == "any" {
+        return null
+    }
+    if kind == "enum" {
+        let val_js = json.stringify(val)
+        let allowed = schema.enum_vals
+        let matched = false
+        for i in 0..len(allowed) {
+            if json.stringify(allowed[i]) == val_js {
+                matched = true
+            }
+        }
+        if not matched {
+            push_err(errors, path, "S-ENUM", "value " + val_js + " not in allowed set " + json.stringify(allowed))
+        }
+        return null
+    }
+    if kind == "string" {
+        if t != "string" {
+            push_err(errors, path, "S-TYPE", "expected string, got " + t)
+            return null
+        }
+        let n = str.len(val)
+        if schema.has_min && n < schema.min {
+            push_err(errors, path, "S-MIN", "string length " + conv.to_str(n) + " < min " + conv.to_str(schema.min))
+        }
+        if schema.has_max && n > schema.max {
+            push_err(errors, path, "S-MAX", "string length " + conv.to_str(n) + " > max " + conv.to_str(schema.max))
+        }
+        if str.len(schema.pattern) > 0 && regex.test(schema.pattern, val) != 1 {
+            push_err(errors, path, "S-PATTERN", "string '" + val + "' does not match pattern /" + schema.pattern + "/")
+        }
+        return null
+    }
+    if kind == "int" {
+        if t != "int" {
+            push_err(errors, path, "S-TYPE", "expected int, got " + t)
+            return null
+        }
+        if schema.has_min && val < schema.min {
+            push_err(errors, path, "S-MIN", "value " + conv.to_str(val) + " < min " + conv.to_str(schema.min))
+        }
+        if schema.has_max && val > schema.max {
+            push_err(errors, path, "S-MAX", "value " + conv.to_str(val) + " > max " + conv.to_str(schema.max))
+        }
+        return null
+    }
+    if kind == "float" {
+        if t != "float" {
+            push_err(errors, path, "S-TYPE", "expected float, got " + t)
+            return null
+        }
+        if schema.has_min && val < schema.min {
+            push_err(errors, path, "S-MIN", "value " + conv.to_str(val) + " < min " + conv.to_str(schema.min))
+        }
+        if schema.has_max && val > schema.max {
+            push_err(errors, path, "S-MAX", "value " + conv.to_str(val) + " > max " + conv.to_str(schema.max))
+        }
+        return null
+    }
+    if kind == "number" {
+        if t != "int" && t != "float" {
+            push_err(errors, path, "S-TYPE", "expected number, got " + t)
+            return null
+        }
+        if schema.has_min && val < schema.min {
+            push_err(errors, path, "S-MIN", "value " + conv.to_str(val) + " < min " + conv.to_str(schema.min))
+        }
+        if schema.has_max && val > schema.max {
+            push_err(errors, path, "S-MAX", "value " + conv.to_str(val) + " > max " + conv.to_str(schema.max))
+        }
+        return null
+    }
+    if kind == "bool" {
+        if t != "bool" {
+            push_err(errors, path, "S-TYPE", "expected bool, got " + t)
+        }
+        return null
+    }
+    if kind == "array" {
+        if t != "array" {
+            push_err(errors, path, "S-TYPE", "expected array, got " + t)
+            return null
+        }
+        let n = len(val)
+        if schema.has_min && n < schema.min {
+            push_err(errors, path, "S-MIN", "array length " + conv.to_str(n) + " < min " + conv.to_str(schema.min))
+        }
+        if schema.has_max && n > schema.max {
+            push_err(errors, path, "S-MAX", "array length " + conv.to_str(n) + " > max " + conv.to_str(schema.max))
+        }
+        let item_sc = schema.item
+        for i in 0..n {
+            validate_node(item_sc, val[i], path + "[" + conv.to_str(i) + "]", errors)
+        }
+        return null
+    }
+    if kind == "object" {
+        if t != "map" {
+            push_err(errors, path, "S-TYPE", "expected object, got " + t)
+            return null
+        }
+        let reqs = schema.required
+        for i in 0..len(reqs) {
+            let rk = reqs[i]
+            if not sc_map_has(val, rk) {
+                push_err(errors, path + "." + rk, "S-REQUIRED", "missing required field '" + rk + "'")
+            }
+        }
+        let fields = schema.fields
+        let field_keys = collections.keys(fields)
+        for i in 0..len(field_keys) {
+            let fk = field_keys[i]
+            if sc_map_has(val, fk) {
+                validate_node(fields[fk], val[fk], path + "." + fk, errors)
+            }
+        }
+        if schema.strict {
+            let val_keys = collections.keys(val)
+            for i in 0..len(val_keys) {
+                let vk = val_keys[i]
+                if not sc_arr_has_str(field_keys, vk) {
+                    push_err(errors, path + "." + vk, "S-UNKNOWN", "unknown field '" + vk + "' in strict object")
+                }
+            }
+        }
+        return null
+    }
+    push_err(errors, path, "S-SCHEMA", "unknown schema kind: " + kind)
+}
+
+fn schema_validate(schema, value) {
+    let errors = []
+    validate_node(schema, value, "$", errors)
+    return {"ok": len(errors) == 0, "errors": errors}
+}
+
+fn schema_format_errors(result) {
+    if result.ok {
+        return "OK"
+    }
+    let lines = []
+    let errs = result.errors
+    for i in 0..len(errs) {
+        let e = errs[i]
+        lines.push(e.path + " [" + e.code + "]: " + e.message)
+    }
+    return str.join(lines, "\n")
+}
+
+// Canonical 7-field crush-diagnostics NDJSON lines for schema errors.
+fn schema_diag_lines(result, file) {
+    let lines = []
+    let errs = result.errors
+    for i in 0..len(errs) {
+        let e = errs[i]
+        let rec = {"code": e.code, "level": "error", "file": file, "line": 0, "col": 0, "message": e.path + ": " + e.message, "hint": ""}
+        lines.push(json.stringify(rec))
+    }
+    return str.join(lines, "\n")
+}

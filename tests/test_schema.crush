@@ -1,0 +1,42 @@
+import schema { s_string, s_int, s_number, s_bool, s_enum, s_array, s_object, s_min, s_max, s_pattern, s_strict, s_nullable, schema_validate, schema_format_errors, schema_diag_lines }
+import crush_test { suite_new, suite_test, suite_run, assert_eq, assert_true, assert_false, assert_contains }
+
+fn main() {
+    let s = suite_new("schema.crush", "tests/test_schema.crush")
+
+    suite_test(s, "validates nested capsule-like manifest with regex, enums, ranges", || {
+        let dep_schema = s_strict(s_object({"name": s_min(s_string(), 1), "path": s_string()}, ["name"]))
+        let manifest_schema = s_strict(s_object({"name": s_pattern(s_string(), "^[a-z][a-z0-9-]*$"), "category": s_enum(["cli", "library", "app"]), "min_epoch": s_max(s_min(s_int(), 1), 100), "enabled": s_bool(), "deps": s_array(dep_schema)}, ["name", "category", "min_epoch"]))
+
+        let good = {"name": "nullgrant", "category": "library", "min_epoch": 2, "enabled": true, "deps": [{"name": "facet", "path": "../facet"}]}
+        let res = schema_validate(manifest_schema, good)
+        assert_true(res.ok, "valid manifest: " + schema_format_errors(res))
+    })
+
+    suite_test(s, "collects all path-scoped errors in strict object + arrays", || {
+        let dep_schema = s_strict(s_object({"name": s_min(s_string(), 2)}, ["name"]))
+        let root_schema = s_strict(s_object({"name": s_pattern(s_string(), "^[a-z]+$"), "port": s_min(s_int(), 1024), "deps": s_array(dep_schema)}, ["name", "port"]))
+
+        let bad = {"name": "BAD_123", "port": 80, "extra": true, "deps": [{"name": "ok"}, {"name": "x"}]}
+        let res = schema_validate(root_schema, bad)
+        assert_false(res.ok, "expected errors")
+        assert_eq(len(res.errors), 4, "all 4 errors collected")
+        let txt = schema_format_errors(res)
+        assert_contains(txt, "$.name [S-PATTERN]", "pattern error")
+        assert_contains(txt, "$.port [S-MIN]", "min error")
+        assert_contains(txt, "$.extra [S-UNKNOWN]", "strict unknown error")
+        assert_contains(txt, "$.deps[1].name [S-MIN]", "nested array path error")
+
+        let diag = schema_diag_lines(res, "capsule.toml")
+        assert_contains(diag, "\"code\":\"S-PATTERN\",\"level\":\"error\",\"file\":\"capsule.toml\"", "canonical diag NDJSON")
+    })
+
+    suite_test(s, "nullable & number types", || {
+        let sc = s_object({"note": s_nullable(s_string()), "score": s_min(s_number(), 0.0)}, ["score"])
+        assert_true(schema_validate(sc, {"note": null, "score": 42}).ok, "null + int")
+        assert_true(schema_validate(sc, {"note": "hi", "score": 3.5}).ok, "str + float")
+        assert_false(schema_validate(sc, {"note": 99, "score": -1}).ok, "wrong type + negative")
+    })
+
+    suite_run(s, "text", "")
+}

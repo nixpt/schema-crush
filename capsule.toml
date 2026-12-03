@@ -1,0 +1,11 @@
+[capsule]
+name        = "schema"
+version     = "0.1.0"
+description = "Pure-Crush declarative schema validator for JSON/TOML maps (zero capabilities): types, ranges, regex, enums, nested objects/arrays, strict mode, defaults, and path-scoped errors."
+entry       = "src/schema.crush"
+language    = "crush"
+category    = "library"
+
+[capabilities]
+required = []
+optional = []
